@@ -40,3 +40,14 @@ yarn-error.log*
 
 # turbo
 .turbo
+.Rhistory
+.vercel
+.env*
+
+# OpenNext
+.open-next
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
