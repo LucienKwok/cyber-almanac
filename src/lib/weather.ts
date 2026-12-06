@@ -5,7 +5,7 @@ export interface WeatherData {
   tempAvg: number;
   weatherCode: number;
   weatherDesc: string;
-  precipProb: number;
+  precipProb: number | null;
   city?: string;
 }
 
@@ -44,21 +44,41 @@ export function getTempLabel(avgTemp: number): TempLabel {
   return "hot";
 }
 
-export async function fetchWeather(lat: number, lon: number): Promise<WeatherData> {
-  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=Asia%2FShanghai&forecast_days=2`;
+export async function fetchWeather(lat: number, lon: number, date?: string): Promise<WeatherData> {
+  const days = date ? `start_date=${date}&end_date=${date}` : "forecast_days=2";
+  const endpoint = typeof window !== "undefined" && window.location.protocol === "file:"
+    ? "https://api.open-meteo.com/v1/forecast" : "/api/weather";
+  const url = `${endpoint}?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max&timezone=Asia%2FShanghai&${days}`;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("天气数据获取失败");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  let res: Response;
+  try {
+    res = await fetch(url, { signal: controller.signal });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") throw new Error("天气请求超时，请检查网络后重试。");
+    throw new Error("无法连接天气服务，请检查网络或浏览器是否限制了本地网页联网。");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    if (res.status === 400) throw new Error("所选日期没有可用的天气预报，请选择临近日期。");
+    if (res.status === 429) throw new Error("天气服务请求过多，请稍后重试。");
+    throw new Error(`天气服务暂时不可用（${res.status}），请稍后重试。`);
+  }
 
   const json = await res.json();
   const daily = json.daily;
+  if (!daily || !Array.isArray(daily.time)) throw new Error("天气服务返回的数据不完整，请稍后重试。");
 
-  const tomorrowIndex = daily.time.length > 1 ? 1 : 0;
+  const tomorrowIndex = date ? daily.time.indexOf(date) : daily.time.length > 1 ? 1 : 0;
+  if (tomorrowIndex < 0) throw new Error("所选日期暂无天气预报");
 
   const tempMax = daily.temperature_2m_max[tomorrowIndex];
   const tempMin = daily.temperature_2m_min[tomorrowIndex];
   const code = daily.weather_code[tomorrowIndex];
-  const precipProb = daily.precipitation_probability_max?.[tomorrowIndex] ?? 0;
+  const precipProb = daily.precipitation_probability_max?.[tomorrowIndex] ?? null;
+  if (typeof tempMax !== "number" || typeof tempMin !== "number" || typeof code !== "number") throw new Error("所选日期的天气数据不完整，请稍后重试。");
 
   return {
     date: daily.time[tomorrowIndex],

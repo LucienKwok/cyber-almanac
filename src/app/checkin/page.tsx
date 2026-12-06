@@ -6,6 +6,7 @@ import Card from "@/components/ui/Card";
 import WallpaperGen from "@/components/WallpaperGen";
 import { createClient } from "@/lib/supabase";
 import type { Checkin, UserReward } from "@/types";
+import LocalCheckin from "@/components/LocalCheckin";
 
 function getTodayStr() {
   const d = new Date();
@@ -160,6 +161,10 @@ export default function CheckinPage() {
   }
 
   if (!ready) {
+    return <LocalCheckin />;
+  }
+
+  if (!user) {
     return (
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl font-bold text-amber-900">运势打卡</h1>

@@ -10,7 +10,8 @@
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "build:preview": "node scripts/build-preview.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.3",
@@ -29,6 +30,7 @@
     "eslint-config-next": "16.2.11",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "wrangler": "^4.114.0"
+    "wrangler": "^4.114.0",
+    "esbuild": "0.28.1"
   }
 }

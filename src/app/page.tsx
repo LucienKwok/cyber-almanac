@@ -1,298 +1,333 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import Card from "@/components/ui/Card";
-import WeatherCard from "@/components/WeatherCard";
-import OutfitRecommend from "@/components/OutfitRecommend";
-import YiJiList from "@/components/YiJiList";
-import AlmanacCard from "@/components/AlmanacCard";
-import { getColorSet, getColorInfo } from "@/lib/colors";
-import {
-  getConstellationTip, getZodiacTips, getTimeGuide,
-  getWuxingTips, getBlessing, getCoreTips,
-} from "@/lib/content-templates";
-import type { WeatherData } from "@/lib/weather";
-import { fetchWeather } from "@/lib/weather";
+import Link from "next/link";
+import { useEffect,useRef,useState } from "react";
+import { getDailyGuide,parseDate,SCENES,Scene,shiftDate } from "@/lib/daily-guide";
+import { downloadDailyCard } from "@/lib/daily-card";
+import { useCurrentDate,useLocalData } from "@/lib/local-data";
+import { fetchWeather,WeatherData } from "@/lib/weather";
 
-interface AlmanacData {
-  solarDate: string; solarDay: number; solarMonth: number;
-  weekday: string; lunarDate: string; lunarYear: string;
-  yi: string[]; ji: string[]; dayGanzhi: string; dayStem: string;
-  dayWuxing: string; nianWuxing: string; yueWuxing: string;
-  luckyColor: string; luckyDirection: string;
-  shengxiao: string; chong: string; jieqi: string; jieqiDesc: string;
-  pengzu: string; dayGod: string; dayGodType: string; dayGodLuck: string;
-  zhixing: string; jishen: string[]; xiongsha: string[];
-  fu: string; xiu: string; xiuLuck: string; xiuAnimal: string;
-  dayNayin: string; yearGanzhi: string; monthGanzhi: string;
-}
+const EMPTY_DATES: string[]=[];
+import CITIES from "@/lib/china-cities.json";
 
-type LoadState = "loading" | "ready" | "error";
+const PROVINCES=Array.from(new Set(CITIES.map((item) => item.province)));
 
 export default function HomePage() {
-  const [almanac, setAlmanac] = useState<AlmanacData | null>(null);
-  const [weather, setWeather] = useState<WeatherData | null>(null);
-  const [state, setState] = useState<LoadState>("loading");
-  const [date, setDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  });
-
-  const changeDate = (days: number) => {
-    const d = new Date(date + "T00:00:00");
-    d.setDate(d.getDate() + days);
-    setDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
-  };
+  const today=useCurrentDate();
+  const [chosenDate,setChosenDate]=useState("");
+  const [scene,setScene]=useState<Scene>("daily");
+  const [message,setMessage]=useState("");
+  const [exporting,setExporting]=useState(false);
+  const [saved,saveDates]=useLocalData("cyber-almanac:saved-dates",EMPTY_DATES);
+  const [province,setProvince]=useState("湖北");
+  const [city,setCity]=useState("CN101200101");
+  const [citySearch,setCitySearch]=useState("");
+  const [weather,setWeather]=useState<WeatherData|null>(null);
+  const [weatherStatus,setWeatherStatus]=useState("");
+  const [weatherLoading,setWeatherLoading]=useState(false);
+  const weatherRequest=useRef(0);
+  const [traditional,setTraditional]=useState<{ lunarDate: string; yi: string[]; ji: string[]; }|null>(null);
+  const [traditionalStatus,setTraditionalStatus]=useState("");
+  const [traditionalOpen,setTraditionalOpen]=useState(false);
+  const [traditionalDate,setTraditionalDate]=useState("");
+  const traditionalRequest=useRef(0);
+  const date=chosenDate||(today? shiftDate(today,1):"2000-01-01");
+  const guide=getDailyGuide(date,scene);
+  const currentWeather=weather?.date===date&&weather.city===city? weather:null;
+  const matchingCities=CITIES.filter((item) => item.province===province&&`${item.prefecture}${item.name}`.includes(citySearch.trim()));
+  const relative=date===today? "今日":date===shiftDate(today,1)? "明日":"当日";
+  const isSaved=saved.includes(`${date}:${scene}`);
 
   useEffect(() => {
-    setState("loading");
-    Promise.all([
-      fetch(`/api/almanac?date=${date}`).then((r) => r.json()),
-      new Promise<WeatherData | null>((resolve) => {
-        if (!navigator.geolocation) { resolve(null); return; }
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            fetchWeather(pos.coords.latitude, pos.coords.longitude)
-              .then(resolve).catch(() => resolve(null));
-          },
-          () => resolve(null),
-          { timeout: 5000, maximumAge: 300000 }
-        );
-      }),
-    ]).then(([almanacJson, weatherData]) => {
-      if (almanacJson.success) setAlmanac(almanacJson.data);
-      if (weatherData) setWeather(weatherData);
-      setState(almanacJson.success ? "ready" : "error");
-    });
-  }, [date]);
+    if(!message) return;
+    const timeout=window.setTimeout(() => setMessage(""),4000);
+    return () => window.clearTimeout(timeout);
+  },[message]);
 
-  // Loading skeleton
-  if (state === "loading") {
-    return (
-      <div className="flex flex-col gap-4">
-        {[1, 2, 3, 4, 5].map((i) => (
-          <Card key={i}>
-            <div className="h-4 w-24 bg-amber-200 rounded animate-pulse mb-3" />
-            <div className="h-16 bg-amber-100 rounded animate-pulse" />
-          </Card>
-        ))}
-      </div>
-    );
-  }
+  const saveCard=async () => {
+    setExporting(true);
+    try {
+      await downloadDailyCard(guide);
+      setMessage("日签图片已生成，愿好心情陪你一整天。");
+    } catch(error) {
+      setMessage(error instanceof Error? error.message:"图片生成失败，请重试。");
+    } finally { setExporting(false); }
+  };
 
-  if (!almanac) {
-    return (
-      <div className="flex flex-col gap-4">
-        <div className="text-center py-10">
-          <span className="text-4xl">⚠️</span>
-          <p className="text-amber-700 mt-3">黄历数据加载失败</p>
-          <button onClick={() => window.location.reload()} className="mt-3 text-sm text-amber-600 underline">点击重试</button>
-        </div>
-      </div>
-    );
-  }
+  const toggleSaved=() => {
+    const key=`${date}:${scene}`;
+    const next=isSaved? saved.filter((item) => item!==key):[...saved,key];
+    const success=saveDates(next);
+    setMessage(success? (isSaved? "已取消收藏。":"已收藏这一天，可在日期栏下方回看。"):"浏览器存储空间不足，暂时无法收藏。");
+  };
 
-  const colorSet = getColorSet(almanac.dayGanzhi);
-  const constTip = getConstellationTip(almanac.weekday);
-  const zodiacData = getZodiacTips(almanac.chong, almanac.shengxiao);
-  const timeGuides = getTimeGuide(almanac.zhixing);
-  const wuxingTip = getWuxingTips(almanac.dayWuxing);
-  const blessing = getBlessing(almanac.zhixing, almanac.dayGodLuck);
-  const coreTip = getCoreTips(almanac.zhixing, almanac.dayGodType, almanac.dayGodLuck);
+  const loadWeather=async () => {
+    const selectedCity=CITIES.find((item) => item.id===city);
+    if(!selectedCity) return;
+    const request=++weatherRequest.current;
+    setWeatherLoading(true);
+    setWeatherStatus("");
+    try {
+      const result=await fetchWeather(selectedCity.latitude,selectedCity.longitude,date);
+      if(request===weatherRequest.current) setWeather({ ...result,city: selectedCity.id });
+    } catch(error) {
+      if(request===weatherRequest.current) setWeatherStatus(error instanceof Error? error.message:"天气获取失败，请稍后重试。");
+    } finally {
+      if(request===weatherRequest.current) setWeatherLoading(false);
+    }
+  };
 
-  const chongAnimal = zodiacData.chongAnimal || almanac.chong?.match(/冲(\S)/)?.[1] || "";
-  const weekMap: Record<string, string> = { "一":"周一","二":"周二","三":"周三","四":"周四","五":"周五","六":"周六","日":"周日" };
+  const loadTraditional=async () => {
+    const request=++traditionalRequest.current;
+    setTraditionalOpen(true);
+    setTraditionalStatus("正在读取传统黄历…");
+    setTraditionalDate(date);
+    try {
+      const response=await fetch(`/api/almanac?date=${date}`,{ signal: AbortSignal.timeout(10000) });
+      const result=await response.json();
+      if(!response.ok||!result.success) throw new Error();
+      if(request!==traditionalRequest.current) return;
+      setTraditional(result.data);
+      setTraditionalStatus("");
+    } catch {
+      if(request!==traditionalRequest.current) return;
+      setTraditional(null);
+      setTraditionalStatus("传统黄历服务暂不可用，你仍可使用上方的生活日签。");
+    }
+  };
+
+  if(!today) return <div className="daily-loading" aria-label="正在打开日签">好日子，慢慢来。</div>;
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* ===== Date Picker ===== */}
-      <div className="flex items-center justify-center gap-3 py-1">
-        <button onClick={() => changeDate(-1)} className="w-8 h-8 rounded-full bg-amber-100 hover:bg-amber-200 flex items-center justify-center text-amber-700 text-lg transition-colors">◀</button>
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          className="px-3 py-1.5 rounded-xl border border-amber-200 bg-white text-amber-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
-        />
-        <button onClick={() => changeDate(1)} className="w-8 h-8 rounded-full bg-amber-100 hover:bg-amber-200 flex items-center justify-center text-amber-700 text-lg transition-colors">▶</button>
-        <button onClick={() => {
-          const d = new Date();
-          d.setDate(d.getDate() + 1);
-          setDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
-        }} className="text-xs text-amber-600 underline ml-1">回到明天</button>
-      </div>
-
-      {/* ===== 1. Date Banner ===== */}
-      <div className="text-center py-2">
-        <p className="text-sm text-amber-800/60">
-          {almanac.solarMonth}月{almanac.solarDay}日 {weekMap[almanac.weekday] || "周"+almanac.weekday} · {almanac.lunarYear}年 · {almanac.jieqi || ""}
-        </p>
-        <div className="flex items-baseline justify-center gap-2 mt-2">
-          <span className="text-[5rem] font-extrabold text-red-500 leading-none"
-            style={{ fontFamily: "Georgia, serif" }}>
-            {almanac.solarDay}
-          </span>
-          <span className="text-amber-900 text-lg font-medium">{almanac.lunarDate}</span>
-        </div>
-      </div>
-
-      {/* ===== 2. Daily Overview ===== */}
-      <Card className="text-center">
-        <div className="inline-flex items-center gap-2 mb-2">
-          <span className={`px-3 py-0.5 rounded-full text-sm font-bold ${
-            almanac.dayGodLuck === "吉" ? "bg-red-100 text-red-600" : "bg-gray-100 text-gray-600"
-          }`}>
-            {almanac.dayGodType} · {almanac.dayGodLuck}
-          </span>
-          <span className="text-sm text-amber-800/60">值日：{almanac.zhixing}日</span>
-        </div>
-        <h2 className="text-xl font-bold text-amber-900 mt-1">{coreTip.title}</h2>
-        <p className="text-sm text-amber-700 mt-1 leading-relaxed">{coreTip.desc}</p>
-        <p className="text-base font-medium text-amber-600 mt-3 italic">「{blessing}」</p>
-        <div className="mt-3 flex justify-center gap-3 text-xs text-amber-800/60">
-          <span>干支：{almanac.dayGanzhi}</span>
-          <span>纳音：{almanac.dayNayin}</span>
-          <span>值神：{almanac.dayGod}</span>
-        </div>
-      </Card>
-
-      {/* ===== 3. Weather + Colors ===== */}
-      {weather && <WeatherCard weather={weather} />}
-
-      {/* Outfit Colors */}
-      <Card>
-        <h2 className="text-lg font-semibold text-amber-900 mb-3">穿搭配色建议</h2>
-
-        {/* 宜穿 */}
-        <div className="mb-4">
-          <p className="text-sm font-medium text-green-700 mb-2">
-            <span className="inline-block w-5 h-5 rounded-full bg-green-100 text-green-600 text-xs text-center leading-5 mr-1">宜</span>
-            适宜颜色（{almanac.dayWuxing}日）
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {colorSet.suitable.map((c) => {
-              const info = getColorInfo(c);
-              return (
-                <span key={c} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-50 rounded-full text-sm">
-                  <span className={`w-4 h-4 rounded-full ${info.twBg}`} />
-                  <span className="text-green-800">{info.label}</span>
-                </span>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 不宜穿 */}
-        {colorSet.unsuitable.length > 0 && (
-          <div>
-            <p className="text-sm font-medium text-red-700 mb-2">
-              <span className="inline-block w-5 h-5 rounded-full bg-red-100 text-red-600 text-xs text-center leading-5 mr-1">忌</span>
-              尽量避免
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {colorSet.unsuitable.map((c) => {
-                const info = getColorInfo(c);
-                return (
-                  <span key={c} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 rounded-full text-sm">
-                    <span className={`w-4 h-4 rounded-full ${info.twBg}`} />
-                    <span className="text-red-600">{info.label}</span>
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <p className="mt-3 pt-3 border-t border-amber-100 text-xs text-amber-800/40">
-          五行依据：日干{almanac.dayStem}属{colorSet.primaryWuxing} · {almanac.dayWuxing}
-        </p>
-      </Card>
-
-      {/* Outfit Recommendation */}
-      {weather && (
-        <OutfitRecommend luckyColor={colorSet.suitable[0]} weather={weather} />
-      )}
-
-      {/* ===== 4. Yi/Ji ===== */}
-      <YiJiList yi={almanac.yi} ji={almanac.ji} />
-
-      {/* ===== 5. Constellation + Zodiac ===== */}
-      <Card>
-        <h2 className="text-lg font-semibold text-amber-900 mb-3">星座 · 生肖提示</h2>
-
-        {/* Constellation */}
-        <div className="mb-3 pb-3 border-b border-amber-100">
-          <p className="text-sm font-medium text-amber-800 mb-1">
-            {constTip.sign}今日提醒
-          </p>
-          <p className="text-xs text-amber-700">{constTip.tip}</p>
-        </div>
-
-        {/* Zodiac */}
+    <div className="daily-page">
+      <section className="page-intro">
         <div>
-          <p className="text-sm font-medium text-amber-800 mb-2">
-            生肖运势参考
-            {chongAnimal && <span className="text-red-500 text-xs ml-1">（今日冲{chongAnimal}）</span>}
-          </p>
-          <div className="grid grid-cols-3 gap-1.5 text-xs">
-            {zodiacData.all.slice(0, 12).map((z, i) => (
-              <div key={i} className={`px-2 py-1 rounded-lg ${
-                z.type === "warning" ? "bg-red-50 text-red-600" :
-                z.type === "bad" ? "bg-amber-50 text-amber-700" :
-                "bg-green-50/50 text-green-700"
-              }`}>
-                {z.text.length > 12 ? z.text.slice(0, 12) + "..." : z.text}
-              </div>
-            ))}
-          </div>
+          <p className="eyebrow">给平常日子，一点小小期待</p>
+          <h1>日子慢慢，<em>好事发生。</em>
+          </h1>
+          <p className="intro-note">一张日签，一身喜欢的颜色，一件值得做的小事。</p>
         </div>
-      </Card>
-
-      {/* ===== 6. Time Guide ===== */}
-      <Card>
-        <h2 className="text-lg font-semibold text-amber-900 mb-3">时段指引</h2>
-        <div className="grid grid-cols-2 gap-2">
-          {timeGuides.map((g) => (
-            <div key={g.label} className="bg-amber-50 rounded-xl p-3">
-              <div className="flex items-center gap-1.5 mb-1">
-                <span className="text-base">{g.emoji}</span>
-                <span className="text-sm font-medium text-amber-900">{g.label}</span>
-              </div>
-              <p className="text-xs text-amber-600 font-medium">{g.time}</p>
-              <p className="text-xs text-amber-700 mt-0.5">{g.tip}</p>
-            </div>
+        <button className="button button-primary" aria-label="保存这张日签" title="保存这张日签" onClick={saveCard} disabled={exporting}>
+          <span aria-hidden="true">↓</span>{exporting? "正在生成…":"保存这张日签"}
+        </button>
+      </section>
+      <div className="day-toolbar">
+        <div className="scene-tabs" aria-label="日签场景">
+          {SCENES.map((item) => (
+            <button key={item.id} aria-pressed={scene===item.id} className={scene===item.id? "selected":""} onClick={() => setScene(item.id)}>{item.label}</button>
           ))}
         </div>
-      </Card>
+        <div className="date-tools">
+          <button className={date===today? "date-shortcut active":"date-shortcut"} onClick={() => setChosenDate(today)}>今天</button>
+          <button className={date===shiftDate(today,1)? "date-shortcut active":"date-shortcut"} onClick={() => setChosenDate("")}>明天</button>
+          <span className="toolbar-divider" />
+          <button className="date-arrow" aria-label="前一天" disabled={date<="1901-01-01"} onClick={() => setChosenDate(shiftDate(date,-1))}>‹</button>
+          <input aria-label="选择日签日期" type="date" min="1901-01-01" max="2099-12-31" value={date} onChange={(event) => { if(parseDate(event.target.value)) setChosenDate(event.target.value); }} />
+          <button className="date-arrow" aria-label="后一天" disabled={date>="2099-12-31"} onClick={() => setChosenDate(shiftDate(date,1))}>›</button>
+        </div>
+      </div>
 
-      {/* ===== 7. Wuxing Tips (五娃) ===== */}
-      {wuxingTip && (
-        <Card>
-          <h2 className="text-lg font-semibold text-amber-900 mb-3">五行守护 · {wuxingTip.emoji} {wuxingTip.name}</h2>
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-full bg-amber-100 flex items-center justify-center text-3xl">
-              {wuxingTip.emoji}
-            </div>
-            <div>
-              <p className="text-sm text-amber-800">
-                今日守护：<span className="font-semibold text-amber-900">{wuxingTip.name}</span>
-              </p>
-              <p className="text-sm text-amber-700 mt-0.5">水晶建议：{wuxingTip.crystal}</p>
-              <p className="text-xs text-amber-700 mt-0.5">健康提醒：{wuxingTip.note}</p>
-            </div>
-          </div>
-        </Card>
+      {saved.length>0&&(
+        <div className="saved-strip">
+          <span>收藏的日子</span>
+          {saved.slice(-5).reverse().map((key) => {
+            const [savedDate,savedScene]=key.split(":");
+            return <button key={key} onClick={() => { setChosenDate(savedDate); setScene(savedScene as Scene); }}>{savedDate.slice(5).replace("-",".")} · {SCENES.find((item) => item.id===savedScene)?.label}</button>;
+          })}
+        </div>
       )}
 
-      {/* Almanac Details (compact) */}
-      <AlmanacCard data={almanac} />
+      <div className="daily-grid">
+        <section className="date-card paper-card">
+          <div className="date-card-top">
+            <span className="paper-label">{relative}签</span>
+            <button className={isSaved? "favorite saved":"favorite"} onClick={toggleSaved} aria-label={isSaved? "取消收藏日签":"收藏日签"} aria-pressed={isSaved}>{isSaved? "♥":"♡"}</button>
+          </div>
+          <div className="date-display">
+            <span className="date-number">{date.slice(8)}</span>
+            <div className="date-aside">
+              <span>{Number(date.slice(5,7))} 月 · {guide.weekday}</span>
+              <strong>{guide.lunar}</strong>
+              <span>{date.slice(0,4)} 年{guide.weekend? " · 周末慢生活":""}</span>
+            </div>
+            <span className="red-seal">万事<br />顺意</span>
+          </div>
+          <div className="date-quote">
+            <span className="quote-mark" aria-hidden="true">“</span>
+            <h2>{guide.blessing}</h2>
+            <p>{guide.special}</p>
+          </div>
+          <div className="date-card-footer">
+            <span className="small-sun" aria-hidden="true">☼</span>
+            <span>把生活的主动权，轻轻放回自己手里。</span>
+            <span className="footer-flower" aria-hidden="true">✳</span>
+          </div>
+        </section>
+        <section className="palette-card paper-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">穿搭灵感</p>
+              <h2>{relative}的颜色</h2>
+            </div>
+            <span className="palette-symbol" aria-hidden="true">◒</span>
+          </div>
+          <div className="palette-swatch">
+            <div className="primary-swatch" style={{ backgroundColor: guide.palette.hex }} />
+            <div className="palette-caption">
+              <strong>{guide.palette.name}</strong>
+              <span>{guide.palette.hex}</span>
+            </div>
+            <p>{guide.palette.phrase}</p>
+          </div>
+          <div className="companion-colors">{guide.palette.companions.map((color) =>
+            <div key={color.name}>
+              <span style={{ backgroundColor: color.hex }} />
+              <span>{color.name}</span>
+            </div>)}</div>
+          <p className="outfit-copy">{guide.palette.outfit}</p>
+          <Link className="text-link" href="/wardrobe">去衣橱，找一身喜欢的搭配 <span>↗</span>
+          </Link>
+        </section>
+        <section className="activities-card paper-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">{SCENES.find((item) => item.id===scene)?.label}</p>
+              <h2>{relative}宜与忌</h2>
+            </div>
+            <span className="section-aside">给生活换个轻松的说法</span>
+          </div>
+          <div className="activities-columns">
+            <div className="activity-column good-column">
+              <h3>
+                <span>宜</span>值得试试</h3>
+              {guide.good.map((item) =>
+                <div className="activity-item" key={item.title}>
+                  <h4>{item.title}</h4>
+                  <p>{item.good}</p>
+                </div>)}
+            </div>
+            <div className="activity-column bad-column">
+              <h3>
+                <span>忌</span>少一点内耗</h3>
+              {guide.bad.map((item) =>
+                <div className="activity-item" key={item.title}>
+                  <h4>{item.title}</h4>
+                  <p>{item.bad}</p>
+                </div>)}
+            </div>
+          </div>
+        </section>
+        <section className="little-luck paper-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">一些微小的仪式感</p>
+              <h2>日常小幸运</h2>
+            </div>
+            <span className="luck-star" aria-hidden="true">✧</span>
+          </div>
+          <div className="luck-row">
+            <span className="luck-icon" aria-hidden="true">♧</span>
+            <div>
+              <span>一杯好心情</span>
+              <strong>{guide.drink}</strong>
+            </div>
+          </div>
+          <div className="luck-row">
+            <span className="luck-icon" aria-hidden="true">▱</span>
+            <div>
+              <span>给自己找个位子</span>
+              <strong>{guide.seat}</strong>
+            </div>
+          </div>
+          <div className="luck-row">
+            <span className="luck-icon" aria-hidden="true">✺</span>
+            <div>
+              <span>灵感电量</span>
+              <strong className="inspiration">
+                <span>{"✦".repeat(guide.inspiration)}</span>
+                <span className="empty-stars">{"✦".repeat(5-guide.inspiration)}</span>
+                <small>{guide.inspiration===5? "想到就记下来":"先做一点点也好"}</small>
+              </strong>
+            </div>
+          </div>
+        </section>
+        <section className="action-card">
+          <span className="action-flower" aria-hidden="true">✳</span>
+          <div>
+            <p className="eyebrow">给自己的一件小事</p>
+            <h2>{guide.action}</h2>
+            <p>不用等到准备好，就从这一点点开始。</p>
+          </div>
+          <Link href="/checkin" className="button button-outline">记下我的一天 <span>↗</span>
+          </Link>
+        </section>
+        <section className="weather-panel paper-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">出门前看一眼</p>
+              <h2>天气与穿搭</h2>
+            </div>
 
-      {/* ===== 8. Disclaimer ===== */}
-      <p className="text-center text-xs text-amber-800/30 py-6 leading-relaxed">
-        以上言论仅供娱乐，如有雷同纯属巧合。
-        <br />坚信科学，切勿当真。
-      </p>
+          </div>
+          <div className="weather-location">
+            <select aria-label="选择省份" value={province} onChange={(event) => {
+              const nextProvince=event.target.value;
+              weatherRequest.current++;
+              setWeatherLoading(false);
+              setProvince(nextProvince);
+              setCitySearch("");
+              setCity(CITIES.find((item) => item.province===nextProvince)?.id||"");
+              setWeatherStatus("");
+            }}>{PROVINCES.map((item) => <option key={item} value={item}>{item}</option>)}</select>
+            <input aria-label="搜索城市或区县" placeholder="搜索城市或区县" value={citySearch} onChange={(event) => {
+              weatherRequest.current++;
+              setWeatherLoading(false);
+              setCitySearch(event.target.value);
+              setCity("");
+              setWeatherStatus("");
+            }} />
+            <select aria-label="选择城市或区县" value={city} onChange={(event) => {
+              weatherRequest.current++;
+              setWeatherLoading(false);
+              setCity(event.target.value);
+              setWeatherStatus("");
+            }}>
+              <option value="">{matchingCities.length? "请选择城市或区县":"没有找到匹配地点"}</option>
+              {matchingCities.map((item) => <option key={item.id} value={item.id}>{item.prefecture===item.name? item.name:`${item.prefecture} · ${item.name}`}</option>)}
+            </select>
+          </div>
+          {currentWeather? <div className="weather-details">
+            <strong>{currentWeather.tempMin}° <span>—</span> {currentWeather.tempMax}°</strong>
+            <p>{currentWeather.weatherDesc} · {currentWeather.precipProb===null? "暂无降水概率":`降水概率 ${currentWeather.precipProb}%`}</p>
+            <p>{currentWeather.tempAvg<10? "多添一件保暖外套，把围巾也带上。":currentWeather.tempAvg<20? "适合叠穿，早晚带一件轻外套。":"选择轻薄透气的衣服，出门注意防晒。"}</p>
+          </div>:<p className="weather-empty">选好城市，看看这一天该带外套还是带伞。</p>}
+          <div className="weather-bottom">
+            <span>{weatherStatus||`预报日期 ${date}`}</span>
+            <button className="text-link" onClick={loadWeather} disabled={weatherLoading||!city}>{weatherLoading? "读取中…":currentWeather? "刷新天气 ↻":"查看天气 ↗"}</button>
+          </div>
+        </section>
+        <section className="traditional-panel paper-card">
+          <div className="traditional-header">
+            <div>
+              <h2>传统黄历</h2>
+              <p>农历日期之外，再看看传统宜忌。</p>
+            </div>
+            <button className="text-link" onClick={() => traditionalOpen&&traditionalDate===date? setTraditionalOpen(false):loadTraditional()}>{traditionalOpen&&traditionalDate===date? "收起 −":"展开 +"}</button>
+          </div>
+          {traditionalOpen&&traditionalDate===date&&<div className="traditional-content">{traditionalStatus? <p>{traditionalStatus}</p>:traditional&&<>
+            <p>{traditional.lunarDate}</p>
+            <p>
+              <b>宜</b> {traditional.yi.join(" · ")||"暂无记录"}</p>
+            <p>
+              <b>忌</b> {traditional.ji.join(" · ")||"暂无记录"}</p>
+          </>}</div>}
+        </section>
+      </div>
+      <footer className="page-footer">
+        <p>生活日签与配色为趣味灵感，按日期固定生成，仅供娱乐。</p>
+        <span>赛博黄历 · 愿你每天都有自己的好天气</span>
+      </footer>
+      <div className="toast" role="status" aria-live="polite" hidden={!message}>{message}</div>
     </div>
   );
 }

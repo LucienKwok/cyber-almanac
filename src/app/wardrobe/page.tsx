@@ -8,6 +8,7 @@ import MatchResult from "@/components/MatchResult";
 import type { WardrobeItem } from "@/types";
 import { createClient } from "@/lib/supabase";
 import { getColorInfo, getColorSet } from "@/lib/colors";
+import LocalWardrobe from "@/components/LocalWardrobe";
 
 export default function WardrobePage() {
   const { user, signOut, loading, ready } = useAuth();
@@ -118,6 +119,10 @@ export default function WardrobePage() {
 
   // --- No Supabase ---
   if (!ready) {
+    return <LocalWardrobe />;
+  }
+
+  if (!user) {
     return (
       <div className="flex flex-col gap-4">
         <h1 className="text-2xl font-bold text-amber-900">我的电子衣橱</h1>

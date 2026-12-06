@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseDate } from "@/lib/daily-guide";
 
 const API_ID = process.env.APIHZ_ID || "88888888";
 const API_KEY = process.env.APIHZ_KEY || "88888888";
@@ -18,6 +19,9 @@ export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const dateStr = searchParams.get("date");
+    if (dateStr && !parseDate(dateStr)) {
+      return NextResponse.json({ success: false, error: "日期格式无效" }, { status: 400 });
+    }
     let year: number, month: number, day: number;
 
     if (dateStr) {
@@ -33,7 +37,7 @@ export async function GET(request: Request) {
     }
 
     const url = `${BASE_URL}?id=${API_ID}&key=${API_KEY}&nian=${year}&yue=${month}&ri=${day}`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
 
     if (!res.ok) throw new Error(`API responded with ${res.status}`);
 

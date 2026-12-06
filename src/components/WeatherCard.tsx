@@ -40,7 +40,7 @@ export default function WeatherCard({ weather }: { weather: WeatherData }) {
         <span>最高 {weather.tempMax}°C</span>
         <span>·</span>
         <span>最低 {weather.tempMin}°C</span>
-        {weather.precipProb > 0 && (
+        {weather.precipProb !== null && weather.precipProb > 0 && (
           <>
             <span>·</span>
             <span>降雨概率 {weather.precipProb}%</span>
